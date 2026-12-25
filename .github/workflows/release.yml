@@ -43,7 +43,7 @@ jobs:
       - &setup_uv
         uses: hynek/setup-cached-uv@v2
         with:
-          use-cache-if: "false"
+          cache-dependency-path: uv.lock
 
       - name: Sync project version
         id: sync
@@ -71,10 +71,10 @@ jobs:
         if: steps.release.outputs.skip != 'true' && steps.ci.outputs.reused != 'true'
         run: |
           uv sync --locked
-          uv run --locked ruff check
-          uv run --locked ruff format --check
-          uv run --locked ty check
-          uv run --locked pytest
+          uv run --no-sync ruff check
+          uv run --no-sync ruff format --check
+          uv run --no-sync ty check
+          uv run --no-sync pytest
           uv build --no-sources --out-dir "$RUNNER_TEMP/build"
 
       - uses: Sn0wo2/actions/release-tag@v1
@@ -100,7 +100,7 @@ jobs:
 
       - *setup_uv
 
-      - run: uv run --locked --group windows pyinstaller --onefile --name python-template --distpath build/windows --specpath build src/python_template/__main__.py
+      - run: uv run --locked --no-dev --group windows pyinstaller --onefile --name python-template --distpath build/windows --specpath build src/python_template/__main__.py
 
       - uses: actions/upload-artifact@v7
         with:
@@ -157,7 +157,7 @@ jobs:
             dist/artifacts.json
             dist/metadata.json
           compression-level: 0
-          retention-days: 7
+          retention-days: 3
           if-no-files-found: error
 
   release:
@@ -178,7 +178,7 @@ jobs:
       - *build
 
       - name: Publish PyPI package
-        run: uv publish --check-url https://pypi.org/simple/ build/*
+        run: uv publish --check-url https://pypi.org/simple/ build/*.whl build/*.tar.gz
 
       - uses: Sn0wo2/actions/goreleaser-setup@v1
         with:

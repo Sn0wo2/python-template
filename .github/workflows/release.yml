@@ -1,0 +1,211 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (e.g. 0.1.1)
+        required: true
+        type: string
+      snapshot:
+        description: Build a snapshot without bumping, tagging, or publishing
+        type: boolean
+      chocolatey_only:
+        description: Push the existing release's Chocolatey package
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.snapshot && format('snapshot-{0}', github.ref) || 'publish' }}
+  cancel-in-progress: ${{ inputs.snapshot == true }}
+
+jobs:
+  prepare:
+    if: ${{ !inputs.chocolatey_only }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      checks: read
+    outputs:
+      skip: ${{ steps.release.outputs.skip }}
+      version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.tag.outputs.sha || steps.release.outputs.sha }}
+    steps:
+      - uses: Sn0wo2/actions/release-prepare@v1
+        id: release
+        with:
+          version: ${{ inputs.version || github.ref_name }}
+          snapshot: ${{ inputs.snapshot }}
+
+      - &setup_uv
+        uses: hynek/setup-cached-uv@v2
+        with:
+          use-cache-if: "false"
+
+      - name: Sync project version
+        id: sync
+        if: &bump ${{ !inputs.snapshot && steps.release.outputs.skip != 'true' }}
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if [[ $VERSION == *+* ]]; then
+            echo "PyPI rejects local versions: $VERSION" >&2
+            exit 1
+          fi
+          uv version "$VERSION" --no-sync
+          if ! git diff --quiet -- pyproject.toml uv.lock; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: Sn0wo2/actions/reuse-ci@v1
+        id: ci
+        if: >-
+          github.event_name == 'push' && steps.release.outputs.skip != 'true' &&
+          steps.sync.outputs.changed != 'true'
+        timeout-minutes: 15
+
+      - name: Check the release candidate
+        if: steps.release.outputs.skip != 'true' && steps.ci.outputs.reused != 'true'
+        run: |
+          uv sync --locked
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked ty check
+          uv run --locked pytest
+          uv build --no-sources --out-dir "$RUNNER_TEMP/build"
+
+      - uses: Sn0wo2/actions/release-tag@v1
+        id: tag
+        if: *bump
+        with:
+          version: ${{ steps.release.outputs.version }}
+          paths: pyproject.toml uv.lock
+
+  windows:
+    needs: prepare
+    if: inputs.snapshot || needs.prepare.outputs.skip != 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - *setup_uv
+
+      - run: uv run --locked --group windows pyinstaller --onefile --name python-template --distpath build/windows --specpath build src/python_template/__main__.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: build/windows
+          retention-days: 1
+          if-no-files-found: error
+
+  snapshot:
+    needs: [prepare, windows]
+    if: inputs.snapshot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+
+      - &windows
+        uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: build/windows
+
+      - *setup_uv
+
+      - &build
+        run: uv build --no-sources --out-dir build
+
+      - uses: Sn0wo2/actions/goreleaser-setup@v1
+        with:
+          qemu-platforms: arm64
+
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          args: release --clean --snapshot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: v${{ needs.prepare.outputs.version }}
+
+      - uses: Sn0wo2/actions/podman@v1
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: release-snapshot
+          path: |
+            build/*.whl
+            build/*.tar.gz
+            dist/*.zip
+            dist/*.nupkg
+            dist/winget/manifests/**/*.yaml
+            dist/scoop/bucket/*.json
+            dist/*checksums.txt
+            dist/artifacts.json
+            dist/metadata.json
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, windows]
+    if: ${{ !inputs.snapshot && needs.prepare.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - *checkout
+
+      - *windows
+
+      - *setup_uv
+
+      - *build
+
+      - name: Publish PyPI package
+        run: uv publish --check-url https://pypi.org/simple/ build/*
+
+      - uses: Sn0wo2/actions/goreleaser-setup@v1
+        with:
+          login: true
+          qemu-platforms: arm64
+
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          args: release --clean --skip=validate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: v${{ needs.prepare.outputs.version }}
+          SCOOP_TOKEN: ${{ secrets.SCOOP_TOKEN }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+
+      - uses: Sn0wo2/actions/podman@v1
+        with:
+          push: true
+
+  chocolatey:
+    if: ${{ inputs.chocolatey_only && !inputs.snapshot }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: Sn0wo2/actions/chocolatey-push@v1
+        with:
+          version: ${{ inputs.version }}
+          api-key: ${{ secrets.CHOCOLATEY_API_KEY }}

@@ -1,0 +1,114 @@
+version: 2
+project_name: python-template
+
+builds:
+  - builder: bun
+    tool: bash
+    command: -c
+    flags:
+      - 'cp "build/windows/{{ .Name }}" "{{ .Path }}"'
+    targets: [windows-x64-baseline]
+
+archives:
+  - id: windows
+    formats: [zip]
+    files:
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+  extra_files:
+    - glob: build/*.whl
+    - glob: build/*.tar.gz
+
+scoops:
+  - description: A Python project template
+    homepage: https://github.com/Sn0wo2/python-template
+    license: Apache-2.0
+    commit_author:
+      name: github-actions[bot]
+      email: 41898282+github-actions[bot]@users.noreply.github.com
+    skip_upload: '{{ if index .Env "SCOOP_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: Sn0wo2
+      name: situla
+      token: '{{ .Env.SCOOP_TOKEN }}'
+    directory: bucket
+
+winget:
+  - publisher: Sn0wo2
+    short_description: A Python project template
+    homepage: https://github.com/Sn0wo2/python-template
+    publisher_url: https://github.com/Sn0wo2
+    publisher_support_url: https://github.com/Sn0wo2/python-template/issues
+    license: Apache-2.0
+    license_url: https://github.com/Sn0wo2/python-template/blob/main/LICENSE
+    skip_upload: '{{ if index .Env "WINGET_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: Sn0wo2
+      name: winget-pkgs
+      token: '{{ .Env.WINGET_TOKEN }}'
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+
+chocolateys:
+  - project_url: https://github.com/Sn0wo2/python-template
+    project_source_url: https://github.com/Sn0wo2/python-template
+    package_source_url: https://github.com/Sn0wo2/python-template/blob/main/.goreleaser.yml
+    bug_tracker_url: https://github.com/Sn0wo2/python-template/issues
+    license_url: https://github.com/Sn0wo2/python-template/blob/main/LICENSE
+    owners: Sn0wo2
+    authors: Sn0wo2
+    summary: A Python project template
+    description: A Python project template.
+    tags: python cli
+    release_notes: https://github.com/Sn0wo2/python-template/releases/tag/{{ .Tag }}
+    api_key: '{{ if not .Prerelease }}{{ index .Env "CHOCOLATEY_API_KEY" }}{{ end }}'
+
+snapshot:
+  version_template: "{{ .Version }}-next"
+
+changelog:
+  use: github
+  groups:
+    - title: 「Features」
+      regexp: "^.*feat(?:\\([^)]+\\))?:+.*$"
+    - title: 「Bug Fixes」
+      regexp: "^.*fix(?:\\([^)]+\\))?:+.*$"
+      order: 1
+    - title: 「Performance Improvements」
+      regexp: "^.*perf(?:\\([^)]+\\))?:+.*$"
+      order: 2
+    - title: 「Documentation」
+      regexp: "^.*docs(?:\\([^)]+\\))?:+.*$"
+      order: 3
+    - title: 「Maintenance & Chores」
+      regexp: "^.*chore(?:\\([^)]+\\))?:+.*$"
+      order: 4
+    - title: 「Code Refactoring」
+      regexp: "^.*refactor(?:\\([^)]+\\))?:+.*$"
+      order: 5
+    - title: 「Tests」
+      regexp: "^.*test(?:\\([^)]+\\))?:+.*$"
+      order: 6
+    - title: 「Dependency Updates」
+      regexp: "^.*deps(?:\\([^)]+\\))?:+.*$"
+      order: 7
+    - title: 「Others」
+      order: 999
+
+release:
+  extra_files:
+    - glob: build/*.whl
+    - glob: build/*.tar.gz
+    - glob: dist/*.nupkg
+  prerelease: auto
+  replace_existing_artifacts: true
+  header: |
+    {{ if .Prerelease }}
+    > ⚠️ **WARNING: This is a pre-release version and is not recommended for production use.**
+    {{ end }}

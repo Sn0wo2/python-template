@@ -1,6 +1,6 @@
 def greeting() -> str:
-    return "Hello, world!"
+	return "Hello, world!"
 
 
 def main() -> None:
-    print(greeting())  # noqa: T201
+	print(greeting())  # noqa: T201

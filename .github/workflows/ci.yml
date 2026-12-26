@@ -34,8 +34,10 @@ jobs:
         continue-on-error: true
         run: |
           uv sync
+          status=0
+          uv run --no-sync ruff check --fix || status=$?
           uv run --no-sync ruff format
-          uv run --no-sync ruff check --fix
+          exit "$status"
 
       - name: Save lint fixes
         uses: Sn0wo2/actions/lint-fixes@v1

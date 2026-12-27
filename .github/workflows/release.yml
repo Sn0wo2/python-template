@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      checks: read
+      actions: read
     outputs:
       skip: ${{ steps.release.outputs.skip }}
       version: ${{ steps.release.outputs.version }}
@@ -40,13 +40,12 @@ jobs:
           version: ${{ inputs.version || github.ref_name }}
           snapshot: ${{ inputs.snapshot }}
 
-      - &setup_uv
+      - if: steps.release.outputs.skip != 'true'
         uses: hynek/setup-cached-uv@v2
         with:
           cache-dependency-path: uv.lock
 
       - name: Sync project version
-        id: sync
         if: &bump ${{ !inputs.snapshot && steps.release.outputs.skip != 'true' }}
         env:
           VERSION: ${{ steps.release.outputs.version }}
@@ -56,16 +55,12 @@ jobs:
             exit 1
           fi
           uv version "$VERSION" --no-sync
-          if ! git diff --quiet -- pyproject.toml uv.lock; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
 
       - uses: Sn0wo2/actions/reuse-ci@v1
         id: ci
-        if: >-
-          github.event_name == 'push' && steps.release.outputs.skip != 'true' &&
-          steps.sync.outputs.changed != 'true'
-        timeout-minutes: 15
+        if: steps.release.outputs.skip != 'true'
+        with:
+          workflow: ci.yml
 
       - name: Check the release candidate
         if: steps.release.outputs.skip != 'true' && steps.ci.outputs.reused != 'true'
@@ -75,7 +70,15 @@ jobs:
           uv run --no-sync ruff format --check
           uv run --no-sync ty check
           uv run --no-sync pytest
-          uv build --no-sources --out-dir "$RUNNER_TEMP/build"
+
+      - if: &build steps.release.outputs.skip != 'true'
+        run: uv build --no-sources --out-dir build
+
+      - uses: Sn0wo2/actions/build-artifact@v1
+        if: *build
+        with:
+          handoff: release-build
+          files: build
 
       - uses: Sn0wo2/actions/release-tag@v1
         id: tag
@@ -91,23 +94,22 @@ jobs:
     permissions:
       contents: read
     steps:
-      - &checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-          fetch-depth: 0
           persist-credentials: false
 
-      - *setup_uv
+      - &setup_uv
+        uses: hynek/setup-cached-uv@v2
+        with:
+          cache-dependency-path: uv.lock
 
       - run: uv run --locked --no-dev --group windows pyinstaller --onefile --name python-template --distpath build/windows --specpath build src/python_template/__main__.py
 
-      - uses: actions/upload-artifact@v7
+      - uses: Sn0wo2/actions/build-artifact@v1
         with:
-          name: windows
-          path: build/windows
-          retention-days: 1
-          if-no-files-found: error
+          handoff: windows
+          files: build/windows
 
   snapshot:
     needs: [prepare, windows]
@@ -116,7 +118,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - *checkout
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - &windows
         uses: actions/download-artifact@v8
@@ -124,43 +131,19 @@ jobs:
           name: windows
           path: build/windows
 
-      - *setup_uv
-
-      - &build
-        run: uv build --no-sources --out-dir build
-
-      - uses: Sn0wo2/actions/goreleaser-setup@v1
+      - &download
+        uses: actions/download-artifact@v8
         with:
+          name: release-build
+          path: build
+
+      - uses: Sn0wo2/actions/release@v1
+        with:
+          version: ${{ needs.prepare.outputs.version }}
           qemu-platforms: arm64
-
-      - uses: goreleaser/goreleaser-action@v7
-        with:
-          args: release --clean --snapshot
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GORELEASER_CURRENT_TAG: v${{ needs.prepare.outputs.version }}
-
-      - uses: Sn0wo2/actions/zstd-zip@v1
-
-      - uses: Sn0wo2/actions/podman@v1
-
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: release-snapshot
-          path: |
+          extra-files: |
             build/*.whl
             build/*.tar.gz
-            dist/*.zip
-            dist/*.nupkg
-            dist/winget/manifests/**/*.yaml
-            dist/scoop/bucket/*.json
-            dist/*checksums.txt
-            dist/artifacts.json
-            dist/metadata.json
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
 
   release:
     needs: [prepare, windows]
@@ -177,33 +160,20 @@ jobs:
 
       - *setup_uv
 
-      - *build
+      - *download
 
       - name: Publish PyPI package
         run: uv publish --check-url https://pypi.org/simple/ build/*.whl build/*.tar.gz
 
-      - uses: Sn0wo2/actions/goreleaser-setup@v1
+      - uses: Sn0wo2/actions/release@v1
         with:
-          login: true
+          version: ${{ needs.prepare.outputs.version }}
+          publish: true
           qemu-platforms: arm64
-
-      - uses: goreleaser/goreleaser-action@v7
-        with:
-          args: release --clean --skip=validate
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GORELEASER_CURRENT_TAG: v${{ needs.prepare.outputs.version }}
-          SCOOP_TOKEN: ${{ secrets.SCOOP_TOKEN }}
-          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
-
-      - uses: Sn0wo2/actions/zstd-zip@v1
-        with:
-          tag: v${{ needs.prepare.outputs.version }}
-
-      - uses: Sn0wo2/actions/podman@v1
-        with:
-          push: true
+          skip: validate
+          scoop-token: ${{ secrets.SCOOP_TOKEN }}
+          winget-token: ${{ secrets.WINGET_TOKEN }}
+          chocolatey-api-key: ${{ secrets.CHOCOLATEY_API_KEY }}
 
   chocolatey:
     if: ${{ inputs.chocolatey_only && !inputs.snapshot }}

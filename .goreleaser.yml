@@ -22,8 +22,8 @@ checksum:
     - glob: build/*.tar.gz
 
 scoops:
-  - description: A Python project template
-    homepage: https://github.com/Sn0wo2/python-template
+  - description: &description A Python project template
+    homepage: &homepage https://github.com/Sn0wo2/python-template
     license: Apache-2.0
     commit_author:
       name: github-actions[bot]
@@ -37,12 +37,12 @@ scoops:
 
 winget:
   - publisher: Sn0wo2
-    short_description: A Python project template
-    homepage: https://github.com/Sn0wo2/python-template
+    short_description: *description
+    homepage: *homepage
     publisher_url: https://github.com/Sn0wo2
-    publisher_support_url: https://github.com/Sn0wo2/python-template/issues
+    publisher_support_url: &issues https://github.com/Sn0wo2/python-template/issues
     license: Apache-2.0
-    license_url: https://github.com/Sn0wo2/python-template/blob/main/LICENSE
+    license_url: &license_url https://github.com/Sn0wo2/python-template/blob/main/LICENSE
     skip_upload: '{{ if index .Env "WINGET_TOKEN" }}auto{{ else }}true{{ end }}'
     repository:
       owner: Sn0wo2
@@ -56,14 +56,14 @@ winget:
           branch: master
 
 chocolateys:
-  - project_url: https://github.com/Sn0wo2/python-template
-    project_source_url: https://github.com/Sn0wo2/python-template
+  - project_url: *homepage
+    project_source_url: *homepage
     package_source_url: https://github.com/Sn0wo2/python-template/blob/main/.goreleaser.yml
-    bug_tracker_url: https://github.com/Sn0wo2/python-template/issues
-    license_url: https://github.com/Sn0wo2/python-template/blob/main/LICENSE
+    bug_tracker_url: *issues
+    license_url: *license_url
     owners: Sn0wo2
     authors: Sn0wo2
-    summary: A Python project template
+    summary: *description
     description: A Python project template.
     tags: python cli
     release_notes: https://github.com/Sn0wo2/python-template/releases/tag/{{ .Tag }}

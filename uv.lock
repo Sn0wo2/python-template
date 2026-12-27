@@ -144,6 +144,9 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
 ]
+test = [
+    { name = "pytest" },
+]
 windows = [
     { name = "pyinstaller" },
 ]
@@ -156,6 +159,7 @@ dev = [
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "ty", specifier = ">=1.5.0" },
 ]
+test = [{ name = "pytest", specifier = ">=9.2.0" }]
 windows = [{ name = "pyinstaller", specifier = ">=6.22.3" }]
 
 [[package]]

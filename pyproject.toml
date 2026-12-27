@@ -26,7 +26,7 @@ dev = [{ include-group = "test" }, "ruff>=0.17.8", "ty>=1.5.0"]
 indent-style = "tab"
 
 [tool.ruff.lint]
-ignore = ["W191"]
+ignore = ["PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004", "SIM116", "W191"]
 select = [
 	"A",
 	"ANN",
@@ -37,13 +37,15 @@ select = [
 	"C4",
 	"DTZ",
 	"E",
-	"EM",
+	"ERA",
 	"F",
 	"FA",
+	"FLY",
 	"FURB",
 	"G",
 	"I",
 	"ICN",
+	"ISC004",
 	"LOG",
 	"N",
 	"PERF",
@@ -52,18 +54,26 @@ select = [
 	"PL",
 	"PT",
 	"PTH",
+	"PYI",
 	"RET",
 	"RSE",
 	"RUF",
 	"S",
 	"SIM",
 	"SLF",
+	"SLOT",
 	"T10",
 	"T20",
 	"TC",
 	"TID",
+	"TRY002",
+	"TRY004",
+	"TRY201",
+	"TRY203",
+	"TRY401",
 	"UP",
 	"W",
+	"YTT",
 ]
 
 [tool.ruff.lint.per-file-ignores]

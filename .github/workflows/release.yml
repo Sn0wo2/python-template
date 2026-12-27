@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       snapshot:
-        description: Build a snapshot without bumping, tagging, or publishing
+        description: Build a snapshot without tagging or publishing
         type: boolean
       chocolatey_only:
         description: Push the existing release's Chocolatey package
@@ -24,8 +24,9 @@ concurrency:
 
 jobs:
   prepare:
+    name: Prepare
     if: ${{ !inputs.chocolatey_only }}
-    runs-on: ubuntu-latest
+    runs-on: &linux ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: write
       actions: read
@@ -45,7 +46,7 @@ jobs:
         with:
           cache-dependency-path: uv.lock
 
-      - name: Sync project version
+      - name: Sync release version
         if: &bump ${{ !inputs.snapshot && steps.release.outputs.skip != 'true' }}
         env:
           VERSION: ${{ steps.release.outputs.version }}
@@ -88,9 +89,10 @@ jobs:
           paths: pyproject.toml uv.lock
 
   windows:
+    name: Build Windows package
     needs: prepare
     if: inputs.snapshot || needs.prepare.outputs.skip != 'true'
-    runs-on: windows-latest
+    runs-on: ${{ vars.WINDOWS_RUNNER || (github.run_attempt > 1 && 'windows-2022' || 'windows-latest') }}
     permissions:
       contents: read
     steps:
@@ -112,9 +114,10 @@ jobs:
           files: build/windows
 
   snapshot:
+    name: Snapshot
     needs: [prepare, windows]
     if: inputs.snapshot
-    runs-on: ubuntu-latest
+    runs-on: *linux
     permissions:
       contents: read
     steps:
@@ -146,9 +149,10 @@ jobs:
             build/*.tar.gz
 
   release:
+    name: Release
     needs: [prepare, windows]
     if: ${{ !inputs.snapshot && needs.prepare.outputs.skip != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: *linux
     permissions:
       contents: write
       packages: write
@@ -176,8 +180,9 @@ jobs:
           chocolatey-api-key: ${{ secrets.CHOCOLATEY_API_KEY }}
 
   chocolatey:
+    name: Chocolatey
     if: ${{ inputs.chocolatey_only && !inputs.snapshot }}
-    runs-on: windows-latest
+    runs-on: *linux
     permissions:
       contents: read
     steps:
